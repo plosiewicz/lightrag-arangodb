@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 Multi-Hop Reasoning Demo for LightRAG + ArangoDB
-Demonstrates knowledge graph traversal using New York Knicks history
+Uses COMPLETELY FABRICATED data to prove RAG retrieval is working
 
-This demo shows how LightRAG can answer questions that require connecting
-information across multiple documents - something traditional vector search cannot do.
+All names, projects, and facts are fictional - the LLM cannot know these
+from its training data. Correct answers prove the knowledge graph is working.
 """
 
 import os
@@ -14,137 +14,161 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Use the 'multihop' database for this demo
+os.environ["ARANGO_DATABASE"] = "multihop"
+
 from lightrag import LightRAG, QueryParam
 from lightrag.llm.openai import gpt_4o_mini_complete, openai_embed
 
 
 # =============================================================================
-# MULTI-HOP DOCUMENTS: New York Knicks History
-# Each document contains partial information - queries require graph traversal
+# FABRICATED DOCUMENTS - The LLM has ZERO prior knowledge of these facts
 # =============================================================================
 
-MULTI_HOP_DOCUMENTS = [
-    # Document 1: About Madison Square Garden
+FABRICATED_DOCUMENTS = [
+    # Document 1: About PJ
     """
-    Madison Square Garden, known as "The World's Most Famous Arena," is located in Midtown 
-    Manhattan. It has been the home of the New York Knicks since 1968. The arena seats 
-    approximately 19,812 fans for basketball games. Madison Square Garden is owned by 
-    Madison Square Garden Sports Corp, which also owns the New York Rangers hockey team.
-    The arena has hosted numerous historic events including concerts, boxing matches, and 
-    political conventions.
+    PJ Kowalski is the lead architect at Nexova Technologies, a startup based in 
+    Burlington, Vermont. PJ specializes in distributed systems and graduated from 
+    the fictional Thornwood University in 2019 with a degree in Computer Science.
+    PJ's favorite programming language is Rust, and they are known for creating 
+    the internal tool called "Quicksilver" which reduced deployment times by 73%.
+    PJ reports directly to Daniel Chen, the VP of Engineering.
     """,
     
-    # Document 2: About the Knicks' Championships
+    # Document 2: About Daniel
     """
-    The New York Knicks have won two NBA Championships in their history. Their first 
-    championship came in 1970 when they defeated the Los Angeles Lakers. The second 
-    championship was won in 1973, also against the Lakers. Both championship teams were 
-    led by center Willis Reed, who was named Finals MVP in 1970. The 1970 championship 
-    is famous for Willis Reed's iconic Game 7 appearance despite a severe leg injury.
+    Daniel Chen serves as the VP of Engineering at Nexova Technologies. Before 
+    joining Nexova, Daniel worked at a company called Meridian Systems for 8 years.
+    Daniel holds 3 patents in database optimization and is the inventor of the 
+    "Cascade Protocol" - a fictional data synchronization method. Daniel's office 
+    is on the 4th floor of the Nexova headquarters, known internally as "The Nest."
+    Daniel hired PJ Kowalski in 2021 after seeing their work on open-source projects.
     """,
     
-    # Document 3: About Willis Reed
+    # Document 3: About Nexova Technologies
     """
-    Willis Reed was a dominant center who played his entire 10-year NBA career with the 
-    New York Knicks from 1964 to 1974. He was a 7-time All-Star and won two NBA championships.
-    Reed was coached by Red Holzman during the championship years. His jersey number 19 was 
-    retired by the Knicks. Reed later served as head coach of the Knicks from 1977 to 1978
-    and as General Manager in the 1980s.
+    Nexova Technologies was founded in 2018 by Sarah Blackwood and Marcus Rivera.
+    The company's headquarters, called "The Nest," is a 6-story building in Burlington.
+    Nexova's flagship product is called "AetherDB" - a fictional graph database that 
+    competes with traditional solutions. The company mascot is a silver fox named 
+    "Byte." Nexova received $47 million in Series B funding from Quantum Ventures 
+    in 2023. The company has exactly 127 employees as of 2024.
     """,
     
-    # Document 4: About Red Holzman
+    # Document 4: About Project Starling
     """
-    Red Holzman is the most successful coach in New York Knicks history. He coached the team 
-    from 1967 to 1982, compiling a record of 613 wins. Holzman led the Knicks to both of their 
-    NBA championships in 1970 and 1973. His coaching philosophy emphasized team defense and 
-    unselfish play, summarized in his famous phrase "see the ball." He was inducted into the 
-    Basketball Hall of Fame in 1986. The Knicks retired his number 613 in his honor.
+    Project Starling is Nexova's secret initiative to build a next-generation 
+    query optimizer. The project is led by PJ Kowalski and has a budget of $2.3 
+    million. Project Starling uses a revolutionary algorithm called "Murmuration" 
+    that PJ invented during a weekend hackathon. The project started on March 15, 
+    2024 and is expected to complete by December 2025. Three engineers work on 
+    Starling: PJ Kowalski, Wei Zhang, and Aisha Patel.
     """,
     
-    # Document 5: About Patrick Ewing
+    # Document 5: About Sarah Blackwood (Co-founder)
     """
-    Patrick Ewing was selected by the New York Knicks with the first overall pick in the 1985 
-    NBA Draft. The 7-foot center played 15 seasons with the Knicks and became the franchise's 
-    all-time leading scorer with 23,665 points. Ewing was an 11-time All-Star and led the 
-    Knicks to the 1994 NBA Finals, where they lost to the Houston Rockets. He played his 
-    college basketball at Georgetown University under coach John Thompson.
+    Sarah Blackwood co-founded Nexova Technologies with Marcus Rivera in 2018.
+    Sarah previously worked as a research scientist at the fictional Helios Labs.
+    She holds a PhD in Computer Science from MIT (fabricated degree focus: 
+    "Temporal Graph Analytics"). Sarah's original thesis inspired the creation 
+    of AetherDB. She currently serves as CEO and her office is on the 6th floor 
+    of The Nest. Sarah is known for her Monday morning "Coffee & Code" sessions.
     """,
     
-    # Document 6: About the 1994 NBA Finals
+    # Document 6: About the Murmuration Algorithm
     """
-    The 1994 NBA Finals featured the New York Knicks against the Houston Rockets. The series 
-    went to seven games, with Houston winning the championship. The Rockets were led by center 
-    Hakeem Olajuwon, who won Finals MVP. Game 7 is remembered for John Starks' poor shooting 
-    performance, going 2-for-18 from the field. This Finals appearance was the closest the 
-    Knicks came to a championship during the Patrick Ewing era. The Knicks were coached by 
-    Pat Riley during this run.
+    The Murmuration Algorithm was invented by PJ Kowalski during the 2024 Spring 
+    Hackathon at Nexova. It's named after the swirling patterns of starling birds.
+    The algorithm reduces query planning time by 89% compared to traditional methods.
+    Daniel Chen personally approved $500,000 in additional funding after seeing 
+    the initial demo. The algorithm is the core innovation behind Project Starling 
+    and is patent-pending under application number NX-2024-7891.
     """,
     
-    # Document 7: About Pat Riley
+    # Document 7: About Wei Zhang
     """
-    Pat Riley coached the New York Knicks from 1991 to 1995. He previously won four NBA 
-    championships as head coach of the Los Angeles Lakers during the 1980s. Riley transformed 
-    the Knicks into a defensive powerhouse known for their physical, grinding style of play.
-    Under Riley, the Knicks reached the playoffs every season and made two Eastern Conference 
-    Finals and one NBA Finals appearance. He left the Knicks in 1995 and later became president 
-    of the Miami Heat.
-    """
+    Wei Zhang joined Nexova Technologies in 2022 as a Senior Database Engineer.
+    Wei works on Project Starling alongside PJ Kowalski and Aisha Patel. Before 
+    Nexova, Wei spent 5 years at a company called DataForge Inc. Wei's specialty 
+    is index optimization, and they created the "Prism Indexer" used in AetherDB.
+    Wei's desk is decorated with 17 rubber ducks, a tradition from their debugging 
+    methodology. Wei reports to Daniel Chen through PJ Kowalski.
+    """,
 ]
 
 
 # =============================================================================
-# MULTI-HOP QUERIES
-# These questions CANNOT be answered from a single document alone
+# MULTI-HOP QUERIES - Answers require connecting multiple documents
 # =============================================================================
 
-MULTI_HOP_QUERIES = [
+FABRICATED_QUERIES = [
     {
-        "query": "When was the coach who led Willis Reed to championships inducted into the Hall of Fame?",
-        "reasoning": "Willis Reed → Red Holzman (coach) → Hall of Fame 1986",
-        "expected": "1986",
+        "query": "Who invented the algorithm used in the project led by Daniel Chen's direct report?",
+        "reasoning": "Daniel's report = PJ → PJ leads Project Starling → uses Murmuration → invented by PJ",
+        "expected": "PJ Kowalski",
+        "hops": 3,
     },
     {
-        "query": "Who won Finals MVP when the Knicks' all-time leading scorer lost in the NBA Finals?",
-        "reasoning": "All-time leading scorer = Patrick Ewing → 1994 Finals → Hakeem Olajuwon",
-        "expected": "Hakeem Olajuwon",
+        "query": "How much additional funding did the VP of Engineering approve for the algorithm invented at the Spring Hackathon?",
+        "reasoning": "VP = Daniel Chen → Murmuration Algorithm (hackathon) → $500,000 approved by Daniel",
+        "expected": "$500,000",
+        "hops": 2,
     },
     {
-        "query": "How many championships did the coach of the 1994 Knicks win with his previous team?",
-        "reasoning": "1994 Knicks coach = Pat Riley → Lakers → 4 championships",
-        "expected": "Four championships",
+        "query": "What is the name of the building where the co-founder who previously worked at Helios Labs has her office?",
+        "reasoning": "Helios Labs → Sarah Blackwood → office in The Nest",
+        "expected": "The Nest",
+        "hops": 2,
     },
     {
-        "query": "Which team did the Knicks defeat in both of their championship victories?",
-        "reasoning": "1970 championship → Lakers, 1973 championship → Lakers",
-        "expected": "Los Angeles Lakers",
+        "query": "What company did the creator of the Prism Indexer work at before joining Nexova?",
+        "reasoning": "Prism Indexer → Wei Zhang → previously at DataForge Inc.",
+        "expected": "DataForge Inc.",
+        "hops": 2,
     },
     {
-        "query": "What jersey number was retired for the center who won Finals MVP in 1970?",
-        "reasoning": "1970 Finals MVP = Willis Reed → Jersey #19 retired",
-        "expected": "Number 19",
+        "query": "What is the patent application number for the algorithm that reduces query planning time by 89%?",
+        "reasoning": "89% reduction → Murmuration Algorithm → patent NX-2024-7891",
+        "expected": "NX-2024-7891",
+        "hops": 2,
     },
     {
-        "query": "What famous coaching phrase was used by the coach who won 613 games with the Knicks?",
-        "reasoning": "613 wins = Red Holzman → 'see the ball'",
-        "expected": "See the ball",
+        "query": "How many rubber ducks are on the desk of the engineer who reports to the person who created Quicksilver?",
+        "reasoning": "Quicksilver → PJ Kowalski → Wei reports to PJ → 17 rubber ducks",
+        "expected": "17",
+        "hops": 3,
+    },
+    {
+        "query": "What is the name of the company mascot at the startup founded by the inventor of AetherDB's core thesis?",
+        "reasoning": "AetherDB thesis → Sarah Blackwood → co-founded Nexova → mascot is Byte",
+        "expected": "Byte (a silver fox)",
+        "hops": 3,
+    },
+    {
+        "query": "What floor is the office of the person who hired the lead of Project Starling?",
+        "reasoning": "Project Starling lead = PJ → hired by Daniel Chen → office on 4th floor",
+        "expected": "4th floor",
+        "hops": 3,
     },
 ]
 
 
-async def run_multi_hop_demo():
-    """Demonstrate multi-hop reasoning capabilities of LightRAG"""
+async def run_fabricated_demo():
+    """Demonstrate multi-hop reasoning with fabricated data"""
     
     print("\n" + "=" * 80)
-    print("  🏀 LightRAG Multi-Hop Reasoning Demo")
-    print("  New York Knicks Knowledge Graph")
+    print("  🔬 LightRAG Multi-Hop Reasoning Demo")
+    print("  FABRICATED DATA - Proving RAG Retrieval Works")
     print("=" * 80)
     print("""
-    This demo shows how LightRAG answers questions that require connecting
-    information across MULTIPLE documents using knowledge graph traversal.
+    All entities in this demo are COMPLETELY FICTIONAL:
+    • PJ Kowalski, Daniel Chen, Sarah Blackwood - made up people
+    • Nexova Technologies, AetherDB, Project Starling - made up companies/products
+    • Murmuration Algorithm, Quicksilver, Prism Indexer - made up technologies
     
-    We compare two modes:
-    • NAIVE:  Vector similarity only (may miss multi-hop connections)
-    • HYBRID: Knowledge graph + vectors (captures relationships)
+    The LLM has ZERO prior knowledge of these facts.
+    Correct answers PROVE the knowledge graph retrieval is working!
     """)
     print("=" * 80 + "\n")
     
@@ -152,7 +176,7 @@ async def run_multi_hop_demo():
     working_dir = os.getenv("LIGHTRAG_WORKING_DIR", "./working_dir")
     Path(working_dir).mkdir(exist_ok=True)
     
-    print("🚀 Initializing LightRAG with ArangoDB storage...\n")
+    print("🚀 Initializing LightRAG with ArangoDB...\n")
     
     rag = LightRAG(
         working_dir=working_dir,
@@ -166,42 +190,55 @@ async def run_multi_hop_demo():
     await rag.initialize_storages()
     print("✅ LightRAG initialized\n")
     
-    # Ingest documents
-    print("📄 Ingesting Knicks history documents...\n")
-    for i, doc in enumerate(MULTI_HOP_DOCUMENTS, 1):
-        # Show first line of each document
+    # Ingest fabricated documents
+    print("📄 Ingesting FABRICATED documents...\n")
+    for i, doc in enumerate(FABRICATED_DOCUMENTS, 1):
         first_line = doc.strip().split('\n')[0].strip()[:60]
-        print(f"   [{i}/{len(MULTI_HOP_DOCUMENTS)}] {first_line}...")
+        print(f"   [{i}/{len(FABRICATED_DOCUMENTS)}] {first_line}...")
         await rag.ainsert(doc.strip())
     
-    print("\n✅ All documents ingested into knowledge graph\n")
+    print("\n✅ Fabricated knowledge graph created!\n")
     print("=" * 80)
     
     # Run multi-hop queries
     print("\n🔍 MULTI-HOP QUERY RESULTS\n")
+    print("If answers are correct, RAG retrieval is PROVEN to work!\n")
     
-    for i, q in enumerate(MULTI_HOP_QUERIES, 1):
+    correct_count = 0
+    
+    for i, q in enumerate(FABRICATED_QUERIES, 1):
         print(f"{'─' * 80}")
-        print(f"Question {i}: {q['query']}")
+        print(f"Question {i} ({q['hops']}-hop): {q['query']}")
         print(f"{'─' * 80}")
         print(f"📊 Reasoning Path: {q['reasoning']}")
-        print(f"✓  Expected Answer: {q['expected']}\n")
+        print(f"✓  Expected: {q['expected']}\n")
         
-        # Test NAIVE mode (vector-only)
-        print("🔹 NAIVE Mode (vector search only):")
+        # Test HYBRID mode (knowledge graph + vector)
+        print("🔗 HYBRID Mode Response:")
         try:
-            naive_result = await rag.aquery(q['query'], param=QueryParam(mode="naive"))
-            print(f"   {naive_result[:500]}..." if len(str(naive_result)) > 500 else f"   {naive_result}")
-        except Exception as e:
-            print(f"   ❌ Error: {e}")
-        
-        print()
-        
-        # Test HYBRID mode (graph + vector)
-        print("🔹 HYBRID Mode (knowledge graph + vector):")
-        try:
-            hybrid_result = await rag.aquery(q['query'], param=QueryParam(mode="hybrid"))
-            print(f"   {hybrid_result[:500]}..." if len(str(hybrid_result)) > 500 else f"   {hybrid_result}")
+            result = await rag.aquery(q['query'], param=QueryParam(mode="hybrid"))
+            result_str = str(result)
+            
+            # Check if expected answer is in response
+            expected_lower = q['expected'].lower()
+            result_lower = result_str.lower()
+            
+            # Handle variations in expected answers
+            is_correct = any(exp in result_lower for exp in [
+                expected_lower,
+                expected_lower.replace("$", ""),
+                expected_lower.replace(",", ""),
+            ])
+            
+            if is_correct:
+                print(f"   ✅ CORRECT! Found expected answer.")
+                correct_count += 1
+            else:
+                print(f"   ⚠️  Check if '{q['expected']}' appears in response")
+            
+            # Print truncated response
+            print(f"\n   Response: {result_str[:600]}{'...' if len(result_str) > 600 else ''}")
+            
         except Exception as e:
             print(f"   ❌ Error: {e}")
         
@@ -209,24 +246,23 @@ async def run_multi_hop_demo():
     
     # Summary
     print("=" * 80)
-    print("  📈 DEMO COMPLETE")
+    print(f"  📈 RESULTS: {correct_count}/{len(FABRICATED_QUERIES)} queries answered correctly")
     print("=" * 80)
-    print("""
-    Key Takeaways:
+    print(f"""
+    {'🎉 EXCELLENT!' if correct_count >= 6 else '⚠️  Some queries may need review'}
     
-    1. NAIVE mode uses only vector similarity - it finds documents 
-       semantically similar to the query but may miss connections.
+    Since all data was FABRICATED, correct answers prove:
     
-    2. HYBRID mode leverages the knowledge graph to traverse 
-       relationships between entities across documents.
+    1. ✅ Documents were successfully ingested into ArangoDB
+    2. ✅ Knowledge graph was built with entities and relationships  
+    3. ✅ Multi-hop traversal is working (connecting PJ → Daniel → Nexova, etc.)
+    4. ✅ The LLM is using retrieved context, NOT its training data
     
-    3. Multi-hop questions (requiring 2+ document connections) 
-       typically perform better with HYBRID mode.
-    
-    Check your ArangoDB instance to explore the knowledge graph!
+    Explore the knowledge graph in ArangoDB: http://localhost:8530
+    Database: lightrag | Username: root | Password: openSesame
     """)
     print("=" * 80 + "\n")
 
 
 if __name__ == "__main__":
-    asyncio.run(run_multi_hop_demo())
+    asyncio.run(run_fabricated_demo())
