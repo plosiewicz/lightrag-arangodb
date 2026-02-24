@@ -172,6 +172,22 @@ async def run_fabricated_demo():
     """)
     print("=" * 80 + "\n")
     
+    # Clear the database for a fresh start (ensures repeatable demo)
+    from arango import ArangoClient
+    db_name = "multihop"
+    arango_host = os.environ.get("ARANGO_HOST", "http://arangodb:8529")
+    arango_password = os.environ.get("ARANGO_PASSWORD", "openSesame")
+    
+    print(f"🗄️  Preparing fresh '{db_name}' database...")
+    client = ArangoClient(hosts=arango_host)
+    sys_db = client.db("_system", username="root", password=arango_password)
+    
+    if sys_db.has_database(db_name):
+        sys_db.delete_database(db_name)
+        print(f"   🗑️  Cleared existing database")
+    sys_db.create_database(db_name)
+    print(f"   ✅ Created fresh '{db_name}' database\n")
+    
     # Setup
     working_dir = os.getenv("LIGHTRAG_WORKING_DIR", "./working_dir")
     Path(working_dir).mkdir(exist_ok=True)
@@ -259,7 +275,7 @@ async def run_fabricated_demo():
     4. ✅ The LLM is using retrieved context, NOT its training data
     
     Explore the knowledge graph in ArangoDB: http://localhost:8530
-    Database: lightrag | Username: root | Password: openSesame
+    Database: multihop | Username: root | Password: openSesame
     """)
     print("=" * 80 + "\n")
 
