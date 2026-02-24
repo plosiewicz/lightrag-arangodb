@@ -180,6 +180,22 @@ async def main():
         print("Please create a .env file or set these variables\n")
         return
     
+    # Clear the database for a fresh start (ensures repeatable demo)
+    from arango import ArangoClient
+    db_name = os.environ.get("ARANGO_DATABASE", "lightrag")
+    arango_host = os.environ.get("ARANGO_HOST", "http://arangodb:8529")
+    arango_password = os.environ.get("ARANGO_PASSWORD", "openSesame")
+    
+    print(f"🗄️  Preparing fresh '{db_name}' database...")
+    client = ArangoClient(hosts=arango_host)
+    sys_db = client.db("_system", username="root", password=arango_password)
+    
+    if sys_db.has_database(db_name):
+        sys_db.delete_database(db_name)
+        print(f"   🗑️  Cleared existing database")
+    sys_db.create_database(db_name)
+    print(f"   ✅ Created fresh '{db_name}' database\n")
+    
     try:
         # Initialize LightRAG
         rag = await setup_lightrag()
