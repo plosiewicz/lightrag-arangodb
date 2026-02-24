@@ -26,7 +26,8 @@ COPY data/ ./data/
 # Copy ArangoDB implementation INTO the installed lightrag package so relative imports work
 RUN LIGHTRAG_PATH=$(python -c "import lightrag; print(lightrag.__path__[0])") && \
     cp /app/arangodb_impl.py ${LIGHTRAG_PATH}/kg/arangodb_impl.py && \
-    echo "Copied arangodb_impl.py to ${LIGHTRAG_PATH}/kg/"
+    cp /app/__init__.py ${LIGHTRAG_PATH}/kg/__init__.py && \
+    echo "Copied arangodb_impl.py and __init__.py to ${LIGHTRAG_PATH}/kg/"
 
 # Create working directory for LightRAG
 RUN mkdir -p /app/working_dir

@@ -37,10 +37,10 @@ nano .env
 # Start ArangoDB and the LightRAG container
 docker compose up -d --build
 
-# Create the lightrag database
+# Create the multihop database for the demo
 docker exec arangodb-single arangosh \
   --server.password openSesame \
-  --javascript.execute-string "db._createDatabase('lightrag');"
+  --javascript.execute-string "db._createDatabase('multihop');"
 ```
 
 ### 3. Run the Multi-Hop Demo
@@ -51,22 +51,26 @@ docker exec lightrag-app python multi_hop_demo.py
 
 ## 📊 Understanding Multi-Hop Reasoning
 
-The `multi_hop_demo.py` uses New York Knicks history to demonstrate multi-hop queries:
+The `multi_hop_demo.py` uses **completely fabricated data** about a fictional company called "Nexova Technologies" to prove that answers come from the knowledge graph—not the LLM's training data.
 
 ### Example: Information Spread Across Documents
 
-**Document 1:** "Willis Reed was coached by Red Holzman during the championship years."
+**Document 1:** "PJ Kowalski is the lead architect at Nexova Technologies. He reports directly to Daniel Chen."
 
-**Document 2:** "Red Holzman was inducted into the Basketball Hall of Fame in 1986."
+**Document 2:** "Daniel Chen is the VP of Engineering. His office is on the 4th floor."
 
-**Query:** "When was the coach who led Willis Reed to championships inducted into the Hall of Fame?"
+**Query:** "What floor is the office of the person who hired PJ Kowalski?"
 
-**Reasoning Path:** `Willis Reed → Red Holzman → Hall of Fame 1986`
+**Reasoning Path:** `PJ Kowalski → reports to Daniel Chen → office on 4th floor`
 
 A traditional vector search might not connect these documents, but the knowledge graph traverses:
-1. Find "Willis Reed" entity
-2. Follow relationship to "Red Holzman" (coach)
-3. Find "Hall of Fame 1986" connected to Holzman
+1. Find "PJ Kowalski" entity
+2. Follow relationship to "Daniel Chen" (reports to)
+3. Find "4th floor" connected to Daniel Chen's office
+
+### Why Fabricated Data?
+
+Since names like "PJ Kowalski", "Nexova Technologies", and "Project Starling" don't exist in the real world, **correct answers definitively prove the RAG system is working**—the LLM cannot rely on pre-trained knowledge.
 
 ## 📁 Project Structure
 
@@ -112,7 +116,7 @@ Once running, access the ArangoDB web interface:
 - **URL:** http://localhost:8530
 - **Username:** root
 - **Password:** openSesame
-- **Database:** lightrag
+- **Database:** multihop
 
 Explore the knowledge graph visually to see entities and their relationships!
 
@@ -128,7 +132,7 @@ OPENAI_API_KEY=sk-your-key-here
 ARANGO_HOST=http://arangodb:8529
 ARANGO_USERNAME=root
 ARANGO_PASSWORD=openSesame
-ARANGO_DATABASE=lightrag
+ARANGO_DATABASE=multihop
 ```
 
 ## 🧪 Running Tests
