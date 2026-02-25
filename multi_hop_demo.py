@@ -9,6 +9,7 @@ from its training data. Correct answers prove the knowledge graph is working.
 
 import os
 import asyncio
+import logging
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -19,6 +20,19 @@ os.environ["ARANGO_DATABASE"] = "multihop"
 
 from lightrag import LightRAG, QueryParam
 from lightrag.llm.openai import gpt_4o_mini_complete, openai_embed
+
+
+# =============================================================================
+# Suppress LightRAG's vector similarity bug errors (upstream issue)
+# =============================================================================
+class VectorSimilarityFilter(logging.Filter):
+    def filter(self, record):
+        if "VECTOR_SIMILARITY" in record.getMessage():
+            return False
+        return True
+
+logging.getLogger().addFilter(VectorSimilarityFilter())
+logging.getLogger("lightrag").addFilter(VectorSimilarityFilter())
 
 
 # =============================================================================
