@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """
 Multi-Hop Reasoning Demo for LightRAG + ArangoDB
-Uses COMPLETELY FABRICATED data to prove RAG retrieval is working
 
-All names, projects, and facts are fictional - the LLM cannot know these
-from its training data. Correct answers prove the knowledge graph is working.
+This demo is designed to show where HYBRID mode (knowledge graph + vector)
+outperforms NAIVE mode (vector search only).
+
+Key design:
+- 25+ documents to dilute naive retrieval
+- "Bridge" documents that contain ONLY connecting facts
+- Queries where keywords don't overlap with answer documents
+- Side-by-side comparison of naive vs hybrid results
 """
 
 import os
@@ -36,157 +41,301 @@ logging.getLogger("lightrag").addFilter(VectorSimilarityFilter())
 
 
 # =============================================================================
-# FABRICATED DOCUMENTS - The LLM has ZERO prior knowledge of these facts
+# CORE DOCUMENTS - The Nexova ecosystem (fabricated)
 # =============================================================================
 
-FABRICATED_DOCUMENTS = [
-    # Document 1: About PJ
+CORE_DOCUMENTS = [
+    # Document 1: About PJ (no mention of car, color, or floor)
     """
-    PJ Kowalski is the lead architect at Nexova Technologies, a startup based in 
-    Burlington, Vermont. PJ specializes in distributed systems and graduated from 
-    the fictional Thornwood University in 2019 with a degree in Computer Science.
-    PJ's favorite programming language is Rust, and they are known for creating 
-    the internal tool called "Quicksilver" which reduced deployment times by 73%.
-    PJ reports directly to Daniel Chen, the VP of Engineering.
+    PJ Kowalski is the lead architect at Nexova Technologies in Burlington, Vermont.
+    PJ graduated from Thornwood University in 2019 and specializes in distributed systems.
+    They created an internal deployment tool called "Quicksilver" that improved efficiency.
+    PJ's employee ID is NX-4472 and they joined the company in March 2021.
+    PJ's manager is listed in the HR system as employee NX-3301.
     """,
     
-    # Document 2: About Daniel
+    # Document 2: About Daniel (mentions floor and car but NO mention of PJ here)
     """
-    Daniel Chen serves as the VP of Engineering at Nexova Technologies. Before 
-    joining Nexova, Daniel worked at a company called Meridian Systems for 8 years.
-    Daniel holds 3 patents in database optimization and is the inventor of the 
-    "Cascade Protocol" - a fictional data synchronization method. Daniel's office 
-    is on the 4th floor of the Nexova headquarters, known internally as "The Nest."
-    Daniel hired PJ Kowalski in 2021 after seeing their work on open-source projects.
+    Daniel Chen is the VP of Engineering at Nexova Technologies (Employee NX-3301).
+    Daniel drives a vintage 1967 Mustang in cherry red - his pride and joy.
+    His office is located on the 4th floor of the Nexova building in room 401.
+    Daniel previously worked at Meridian Systems where he invented the Cascade Protocol.
+    He has a collection of 47 antique fountain pens displayed in his office.
     """,
     
-    # Document 3: About Nexova Technologies
+    # Document 3: About Nexova (headquarters info)
     """
-    Nexova Technologies was founded in 2018 by Sarah Blackwood and Marcus Rivera.
-    The company's headquarters, called "The Nest," is a 6-story building in Burlington.
-    Nexova's flagship product is called "AetherDB" - a fictional graph database that 
-    competes with traditional solutions. The company mascot is a silver fox named 
-    "Byte." Nexova received $47 million in Series B funding from Quantum Ventures 
-    in 2023. The company has exactly 127 employees as of 2024.
+    Nexova Technologies was founded in 2018 and is headquartered in Burlington, Vermont.
+    The company building is nicknamed "The Nest" and has 6 floors total.
+    The mascot is a silver fox named "Byte" - there's a statue in the main lobby.
+    Nexova's flagship product "AetherDB" is a graph database for enterprise clients.
+    The company received Series B funding from Quantum Ventures in 2023.
     """,
     
-    # Document 4: About Project Starling
+    # Document 4: About Project Starling (mentions algorithm but not inventor)
     """
-    Project Starling is Nexova's secret initiative to build a next-generation 
-    query optimizer. The project is led by PJ Kowalski and has a budget of $2.3 
-    million. Project Starling uses a revolutionary algorithm called "Murmuration" 
-    that PJ invented during a weekend hackathon. The project started on March 15, 
-    2024 and is expected to complete by December 2025. Three engineers work on 
-    Starling: PJ Kowalski, Wei Zhang, and Aisha Patel.
+    Project Starling is Nexova's secret query optimization initiative with a $2.3M budget.
+    The project uses a revolutionary algorithm codenamed "Murmuration" for planning.
+    Three engineers are assigned: employees NX-4472, NX-5521, and NX-5523.
+    The project timeline runs from March 2024 to December 2025.
+    Project status meetings are held every Tuesday at 2pm in room 401.
     """,
     
-    # Document 5: About Sarah Blackwood (Co-founder)
+    # Document 5: About Sarah Blackwood
     """
-    Sarah Blackwood co-founded Nexova Technologies with Marcus Rivera in 2018.
-    Sarah previously worked as a research scientist at the fictional Helios Labs.
-    She holds a PhD in Computer Science from MIT (fabricated degree focus: 
-    "Temporal Graph Analytics"). Sarah's original thesis inspired the creation 
-    of AetherDB. She currently serves as CEO and her office is on the 6th floor 
-    of The Nest. Sarah is known for her Monday morning "Coffee & Code" sessions.
+    Sarah Blackwood is the CEO and co-founder of Nexova Technologies.
+    Before founding Nexova, Sarah was a research scientist at Helios Labs in Cambridge.
+    She drives a silver Tesla Model S and commutes from South Burlington daily.
+    Sarah's office is on the 6th floor (the top floor) with a view of Lake Champlain.
+    Her PhD thesis "Temporal Graph Analytics" inspired the creation of AetherDB.
     """,
     
-    # Document 6: About the Murmuration Algorithm
+    # Document 6: About the Murmuration Algorithm (inventor details)
     """
-    The Murmuration Algorithm was invented by PJ Kowalski during the 2024 Spring 
-    Hackathon at Nexova. It's named after the swirling patterns of starling birds.
-    The algorithm reduces query planning time by 89% compared to traditional methods.
-    Daniel Chen personally approved $500,000 in additional funding after seeing 
-    the initial demo. The algorithm is the core innovation behind Project Starling 
-    and is patent-pending under application number NX-2024-7891.
+    The Murmuration Algorithm was created by employee NX-4472 during a hackathon.
+    It reduces query planning time by 89% compared to traditional optimizers.
+    The algorithm is named after the swirling flight patterns of starling birds.
+    A $500,000 research grant was approved for further development.
+    Patent application NX-2024-7891 is currently pending for this technology.
     """,
     
     # Document 7: About Wei Zhang
     """
-    Wei Zhang joined Nexova Technologies in 2022 as a Senior Database Engineer.
-    Wei works on Project Starling alongside PJ Kowalski and Aisha Patel. Before 
-    Nexova, Wei spent 5 years at a company called DataForge Inc. Wei's specialty 
-    is index optimization, and they created the "Prism Indexer" used in AetherDB.
-    Wei's desk is decorated with 17 rubber ducks, a tradition from their debugging 
-    methodology. Wei reports to Daniel Chen through PJ Kowalski.
+    Wei Zhang (Employee NX-5521) is a Senior Database Engineer at Nexova.
+    Wei previously spent 5 years at DataForge Inc. before joining in 2022.
+    Known for the "Prism Indexer" optimization in AetherDB, Wei has 17 rubber ducks 
+    on their desk as part of their debugging methodology.
+    Wei's direct supervisor is employee NX-4472 according to the org chart.
+    """,
+    
+    # Document 8: Employee Directory Bridge (CRITICAL - connects IDs to names)
+    """
+    NEXOVA EMPLOYEE DIRECTORY (PARTIAL):
+    NX-3301: Daniel Chen, VP of Engineering, Floor 4
+    NX-4472: PJ Kowalski, Lead Architect, Floor 3
+    NX-5521: Wei Zhang, Senior Database Engineer, Floor 3
+    NX-5522: Marcus Rivera, Co-founder, Floor 6
+    NX-5523: Aisha Patel, Database Engineer, Floor 3
     """,
 ]
 
+# =============================================================================
+# NOISE DOCUMENTS - Unrelated fictional content to dilute retrieval
+# =============================================================================
+
+NOISE_DOCUMENTS = [
+    """
+    Orion Dynamics is a robotics company based in Phoenix, Arizona.
+    CEO Martha Wellington founded the company in 2015 after leaving NASA.
+    Their flagship product is the "Atlas Arm" - a precision robotic manipulator.
+    The company has 340 employees and received Series C funding in 2022.
+    Orion's headquarters is called "The Launchpad" - a converted aircraft hangar.
+    """,
+    """
+    The Quantum Cafe is a popular coffee shop in downtown Seattle.
+    Owner James Fitzgerald sources beans exclusively from Ethiopian farms.
+    Their signature drink is the "Superposition Latte" with oat milk and cardamom.
+    The cafe has free WiFi and hosts weekly poetry readings on Thursday nights.
+    Average daily customers: 275. Most popular time: 8am-10am weekdays.
+    """,
+    """
+    CloudNine Airways is a regional airline operating in the Pacific Northwest.
+    The airline was founded by pilot Rebecca Stone in 2019.
+    Fleet consists of 12 Cessna Caravans serving rural mountain communities.
+    Headquarters located at Bellingham International Airport, Washington.
+    The company mascot is a cartoon cloud named "Nimbus."
+    """,
+    """
+    BioHarvest Labs conducts agricultural research in Fresno, California.
+    Lead researcher Dr. Yuki Tanaka specializes in drought-resistant crops.
+    The lab's greenhouse complex spans 50,000 square feet.
+    Current projects include modified wheat and salt-tolerant tomatoes.
+    Annual research budget: $4.2 million from USDA grants.
+    """,
+    """
+    The Copper Kettle is an Irish pub in Boston's historic district.
+    Bartender Patrick O'Brien has worked there since 1998.
+    Known for their shepherd's pie and collection of 200 whiskey varieties.
+    Live traditional music plays every Friday and Saturday night.
+    The building dates back to 1847 and has original brick walls.
+    """,
+    """
+    TerraForm Solutions provides landscaping services in Denver, Colorado.
+    Founder Miguel Santos started the company from his garage in 2012.
+    They specialize in xeriscaping and native plant installations.
+    The company operates 15 trucks and employs 45 seasonal workers.
+    Top client: Denver Zoo, where they maintain 23 acres of grounds.
+    """,
+    """
+    Nordic Threads is a sustainable fashion brand from Minneapolis.
+    Designer Ingrid Larsson uses only recycled and organic materials.
+    Their best-selling item is the "Fjord Jacket" made from recycled plastic.
+    The brand sells exclusively online and at 3 retail locations.
+    2024 revenue projection: $8.5 million with 15% growth year-over-year.
+    """,
+    """
+    Pixel Perfect Studios is a game development company in Austin, Texas.
+    Creative director Sam Rodriguez previously worked at EA Games.
+    Their hit game "Stellar Drift" has 2.5 million active players.
+    The studio has 67 employees across development, art, and QA teams.
+    Office features an arcade room with 30 vintage gaming cabinets.
+    """,
+    """
+    Harbor View Medical Center is a hospital in San Diego, California.
+    Chief of Surgery Dr. Elena Vance has 25 years of experience.
+    The facility has 450 beds and handles 50,000 ER visits annually.
+    Known for their cardiac care unit and robotic surgery program.
+    The hospital's mascot is a pelican named "Pete" for pediatric outreach.
+    """,
+    """
+    Alpine Adventures operates skiing and hiking tours in Aspen, Colorado.
+    Owner Jake Morrison is a former Olympic ski instructor.
+    They offer guided backcountry tours, avalanche training, and equipment rental.
+    Peak season runs December through March with 150+ tours monthly.
+    The company has a fleet of 8 snowcats for deep powder access.
+    """,
+    """
+    Meridian Systems was a database company that operated from 1995 to 2020.
+    The company was acquired by DataCorp International for $340 million.
+    Their main product "MeridianDB" was popular in banking sector.
+    At peak, the company employed 1,200 engineers across 5 offices.
+    Headquarters was in Palo Alto, California until the acquisition.
+    """,
+    """
+    Evergreen Publishing is a small press focused on environmental literature.
+    Editor Rachel Morrison curates nature writing and climate non-fiction.
+    The press releases 15-20 titles annually from their Portland office.
+    Their bestseller "Silent Forests" won the 2023 Green Book Award.
+    Distribution partnerships with major bookstore chains nationwide.
+    """,
+    """
+    Velocity Fitness operates 12 gym locations across the Midwest.
+    CEO Brandon Hayes started with one location in Chicago in 2016.
+    Each gym features a 25-meter pool, basketball court, and climbing wall.
+    Membership: 35,000 active members with $89/month standard rate.
+    The company mascot is a cheetah named "Dash" - there are murals in every gym.
+    """,
+    """
+    Spectrum Analytics provides market research services from Atlanta.
+    Lead analyst Dr. David Park specializes in consumer behavior studies.
+    The company uses AI-powered sentiment analysis for brand tracking.
+    Major clients include Fortune 500 companies in retail and tech.
+    Office located in the Peachtree Center complex on the 22nd floor.
+    """,
+    """
+    Luna Bakery is a family-owned business in Santa Fe, New Mexico.
+    Pastry chef Carmen Delgado trained at Le Cordon Bleu in Paris.
+    Famous for their blue corn muffins and green chile croissants.
+    The bakery opens at 5am daily and sells out by noon most days.
+    They've been in the same adobe building since grandmother Rosa opened in 1952.
+    """,
+    """
+    Cascade Brewing is a craft brewery in Bend, Oregon.
+    Brewmaster Henrik Olsen sources hops from local Willamette Valley farms.
+    Their signature "Cascadian Dark Ale" won gold at the Great American Beer Festival.
+    The taproom seats 120 and offers tours every Saturday at 2pm.
+    Annual production: 15,000 barrels with distribution across 7 western states.
+    """,
+    """
+    Starlight Cinema is an independent movie theater in Savannah, Georgia.
+    Owner Dorothy Hughes restored the 1920s art deco building in 2018.
+    The single-screen theater seats 300 and shows classic films on weekends.
+    Features a vintage popcorn machine and original brass fixtures.
+    Monthly film noir series is popular with local university students.
+    """,
+    """
+    Quantum Ventures is a venture capital firm based in San Francisco.
+    Managing Partner Victoria Chen focuses on enterprise software investments.
+    The firm has $2.3 billion in assets under management across 4 funds.
+    Portfolio includes 47 companies with 8 successful IPOs since 2018.
+    Notable exits: CloudScale ($450M), DataStream ($680M), SecureNet ($1.2B).
+    """,
+]
 
 # =============================================================================
-# MULTI-HOP QUERIES - Answers require connecting multiple documents
+# HARD MULTI-HOP QUERIES - Designed to fail on naive, succeed on hybrid
 # =============================================================================
 
-FABRICATED_QUERIES = [
+HARD_QUERIES = [
     {
-        "query": "Who invented the algorithm used in the project led by Daniel Chen's direct report?",
-        "reasoning": "Daniel's report = PJ → PJ leads Project Starling → uses Murmuration → invented by PJ",
-        "expected": "PJ Kowalski",
+        "query": "What color is the car driven by the manager of employee NX-4472?",
+        "reasoning": "NX-4472 = PJ (bridge doc) → PJ's manager = Daniel (doc 1) → Daniel's car = cherry red (doc 2)",
+        "expected": "red",
+        "why_hard": "Query mentions 'NX-4472' and 'car color' - neither appears together in any doc. Requires bridge through employee directory.",
         "hops": 3,
     },
     {
-        "query": "How much additional funding did the VP of Engineering approve for the algorithm invented at the Spring Hackathon?",
-        "reasoning": "VP = Daniel Chen → Murmuration Algorithm (hackathon) → $500,000 approved by Daniel",
-        "expected": "$500,000",
-        "hops": 2,
-    },
-    {
-        "query": "What is the name of the building where the co-founder who previously worked at Helios Labs has her office?",
-        "reasoning": "Helios Labs → Sarah Blackwood → office in The Nest",
-        "expected": "The Nest",
-        "hops": 2,
-    },
-    {
-        "query": "What company did the creator of the Prism Indexer work at before joining Nexova?",
-        "reasoning": "Prism Indexer → Wei Zhang → previously at DataForge Inc.",
-        "expected": "DataForge Inc.",
-        "hops": 2,
-    },
-    {
-        "query": "What is the patent application number for the algorithm that reduces query planning time by 89%?",
-        "reasoning": "89% reduction → Murmuration Algorithm → patent NX-2024-7891",
-        "expected": "NX-2024-7891",
-        "hops": 2,
-    },
-    {
-        "query": "How many rubber ducks are on the desk of the engineer who reports to the person who created Quicksilver?",
-        "reasoning": "Quicksilver → PJ Kowalski → Wei reports to PJ → 17 rubber ducks",
+        "query": "How many rubber ducks does the person supervised by the Quicksilver creator have?",
+        "reasoning": "Quicksilver creator = PJ → supervised by PJ = Wei (via NX-4472 reference) → Wei has 17 ducks",
         "expected": "17",
+        "why_hard": "Query about 'rubber ducks' has no semantic overlap with 'Quicksilver'. Graph must connect PJ → Wei → ducks.",
         "hops": 3,
     },
     {
-        "query": "What is the name of the company mascot at the startup founded by the inventor of AetherDB's core thesis?",
-        "reasoning": "AetherDB thesis → Sarah Blackwood → co-founded Nexova → mascot is Byte",
-        "expected": "Byte (a silver fox)",
+        "query": "What floor is the office of the person who approved funding for the algorithm in Project Starling?",
+        "reasoning": "Project Starling algorithm = Murmuration → approved by Daniel (doc 6) → Daniel's floor = 4 (doc 2)",
+        "expected": "4",
+        "why_hard": "Query about 'floor' and 'funding approval' don't co-occur. Must trace Murmuration → Daniel → floor 4.",
         "hops": 3,
     },
     {
-        "query": "What floor is the office of the person who hired the lead of Project Starling?",
-        "reasoning": "Project Starling lead = PJ → hired by Daniel Chen → office on 4th floor",
-        "expected": "4th floor",
+        "query": "What did the company that employed Daniel Chen before Nexova specialize in?",
+        "reasoning": "Daniel before Nexova = Meridian Systems → Meridian = database company (noise doc)",
+        "expected": "database",
+        "why_hard": "Answer is in a NOISE document! Naive might deprioritize it. Graph connects Daniel → Meridian → database.",
+        "hops": 2,
+    },
+    {
+        "query": "What is the nickname of the building where the Prism Indexer creator works?",
+        "reasoning": "Prism Indexer → Wei Zhang → Wei works at Nexova → building = The Nest",
+        "expected": "The Nest",
+        "why_hard": "'Prism Indexer' and 'building nickname' have zero semantic overlap. Graph connects Wei → Nexova → The Nest.",
+        "hops": 3,
+    },
+    {
+        "query": "What is the name of the statue in the lobby of the company that received funding from the VC firm with $2.3B AUM?",
+        "reasoning": "VC with $2.3B AUM = Quantum Ventures → funded Nexova (doc 3) → lobby statue = Byte (mascot)",
+        "expected": "Byte",
+        "why_hard": "Query about 'AUM' and 'statue' have no keyword overlap with 'Byte' or 'mascot'. Must trace VC → Nexova → mascot.",
+        "hops": 3,
+    },
+    {
+        "query": "What percentage improvement does the algorithm created by the Lead Architect achieve?",
+        "reasoning": "Lead Architect = PJ → PJ = NX-4472 → created Murmuration → 89% improvement",
+        "expected": "89",
+        "why_hard": "'Lead Architect' and 'percentage' don't co-occur. Must map title → person → algorithm → metric.",
+        "hops": 3,
+    },
+    {
+        "query": "What room number hosts the weekly meetings for the project using the algorithm named after bird flight patterns?",
+        "reasoning": "Bird flight patterns = Murmuration → used in Project Starling → meetings in room 401",
+        "expected": "401",
+        "why_hard": "'Bird flight patterns' is a description, not a keyword. Must resolve metaphor → algorithm → project → room.",
         "hops": 3,
     },
 ]
 
+# =============================================================================
+# DEMO FUNCTIONS
+# =============================================================================
 
-async def run_fabricated_demo():
-    """Demonstrate multi-hop reasoning with fabricated data"""
+async def run_comparison_demo():
+    """Run the same queries on NAIVE vs HYBRID and compare results"""
     
     print("\n" + "=" * 80)
-    print("  🔬 LightRAG Multi-Hop Reasoning Demo")
-    print("  FABRICATED DATA - Proving RAG Retrieval Works")
+    print("  🔬 LightRAG Multi-Hop Reasoning: NAIVE vs HYBRID Comparison")
     print("=" * 80)
     print("""
-    All entities in this demo are COMPLETELY FICTIONAL:
-    • PJ Kowalski, Daniel Chen, Sarah Blackwood - made up people
-    • Nexova Technologies, AetherDB, Project Starling - made up companies/products
-    • Murmuration Algorithm, Quicksilver, Prism Indexer - made up technologies
+    This demo shows where knowledge graph traversal (HYBRID mode) outperforms
+    simple vector search (NAIVE mode).
     
-    The LLM has ZERO prior knowledge of these facts.
-    Correct answers PROVE the knowledge graph retrieval is working!
+    • 25+ documents including noise to dilute vector retrieval
+    • Queries designed to require multi-hop graph traversal
+    • Side-by-side comparison of both modes
     """)
     print("=" * 80 + "\n")
     
-    # Clear the database for a fresh start (ensures repeatable demo)
+    # Clear the database for a fresh start
     from arango import ArangoClient
     db_name = "multihop"
     arango_host = os.environ.get("ARANGO_HOST", "http://arangodb:8529")
@@ -220,79 +369,98 @@ async def run_fabricated_demo():
     await rag.initialize_storages()
     print("✅ LightRAG initialized\n")
     
-    # Ingest fabricated documents
-    print("📄 Ingesting FABRICATED documents...\n")
-    for i, doc in enumerate(FABRICATED_DOCUMENTS, 1):
-        first_line = doc.strip().split('\n')[0].strip()[:60]
-        print(f"   [{i}/{len(FABRICATED_DOCUMENTS)}] {first_line}...")
+    # Ingest ALL documents (core + noise)
+    all_docs = CORE_DOCUMENTS + NOISE_DOCUMENTS
+    print(f"📄 Ingesting {len(all_docs)} documents ({len(CORE_DOCUMENTS)} core + {len(NOISE_DOCUMENTS)} noise)...\n")
+    
+    for i, doc in enumerate(all_docs, 1):
+        first_line = doc.strip().split('\n')[0].strip()[:50]
+        doc_type = "CORE" if i <= len(CORE_DOCUMENTS) else "noise"
+        print(f"   [{i:2}/{len(all_docs)}] [{doc_type:5}] {first_line}...")
         await rag.ainsert(doc.strip())
     
-    print("\n✅ Fabricated knowledge graph created!\n")
+    print(f"\n✅ Knowledge graph created with {len(all_docs)} documents!\n")
     print("=" * 80)
     
-    # Run multi-hop queries
-    print("\n🔍 MULTI-HOP QUERY RESULTS\n")
-    print("If answers are correct, RAG retrieval is PROVEN to work!\n")
+    # Run comparison queries
+    print("\n🔍 NAIVE vs HYBRID COMPARISON\n")
     
-    correct_count = 0
+    naive_correct = 0
+    hybrid_correct = 0
     
-    for i, q in enumerate(FABRICATED_QUERIES, 1):
+    for i, q in enumerate(HARD_QUERIES, 1):
+        print(f"\n{'━' * 80}")
+        print(f"  QUERY {i}: {q['query']}")
+        print(f"{'━' * 80}")
+        print(f"  📊 Why this is hard: {q['why_hard']}")
+        print(f"  🔗 Reasoning path: {q['reasoning']}")
+        print(f"  ✓  Expected answer: {q['expected']}")
         print(f"{'─' * 80}")
-        print(f"Question {i} ({q['hops']}-hop): {q['query']}")
-        print(f"{'─' * 80}")
-        print(f"📊 Reasoning Path: {q['reasoning']}")
-        print(f"✓  Expected: {q['expected']}\n")
         
-        # Test HYBRID mode (knowledge graph + vector)
-        print("🔗 HYBRID Mode Response:")
+        expected_lower = q['expected'].lower()
+        
+        # Test NAIVE mode
+        print(f"\n  🔵 NAIVE MODE (vector search only):")
         try:
-            result = await rag.aquery(q['query'], param=QueryParam(mode="hybrid"))
-            result_str = str(result)
+            naive_result = await rag.aquery(q['query'], param=QueryParam(mode="naive"))
+            naive_str = str(naive_result)
+            naive_has_answer = expected_lower in naive_str.lower()
             
-            # Check if expected answer is in response
-            expected_lower = q['expected'].lower()
-            result_lower = result_str.lower()
-            
-            # Handle variations in expected answers
-            is_correct = any(exp in result_lower for exp in [
-                expected_lower,
-                expected_lower.replace("$", ""),
-                expected_lower.replace(",", ""),
-            ])
-            
-            if is_correct:
-                print(f"   ✅ CORRECT! Found expected answer.")
-                correct_count += 1
+            if naive_has_answer:
+                print(f"     ✅ Found expected answer")
+                naive_correct += 1
             else:
-                print(f"   ⚠️  Check if '{q['expected']}' appears in response")
+                print(f"     ❌ Missing expected answer '{q['expected']}'")
             
-            # Print truncated response
-            print(f"\n   Response: {result_str[:600]}{'...' if len(result_str) > 600 else ''}")
+            # Show truncated response
+            print(f"     Response: {naive_str[:300]}{'...' if len(naive_str) > 300 else ''}")
             
         except Exception as e:
-            print(f"   ❌ Error: {e}")
+            print(f"     ❌ Error: {e}")
         
-        print("\n")
+        # Test HYBRID mode
+        print(f"\n  🟢 HYBRID MODE (knowledge graph + vector):")
+        try:
+            hybrid_result = await rag.aquery(q['query'], param=QueryParam(mode="hybrid", enable_rerank=False))
+            hybrid_str = str(hybrid_result)
+            hybrid_has_answer = expected_lower in hybrid_str.lower()
+            
+            if hybrid_has_answer:
+                print(f"     ✅ Found expected answer")
+                hybrid_correct += 1
+            else:
+                print(f"     ❌ Missing expected answer '{q['expected']}'")
+            
+            # Show truncated response
+            print(f"     Response: {hybrid_str[:300]}{'...' if len(hybrid_str) > 300 else ''}")
+            
+        except Exception as e:
+            print(f"     ❌ Error: {e}")
     
     # Summary
-    print("=" * 80)
-    print(f"  📈 RESULTS: {correct_count}/{len(FABRICATED_QUERIES)} queries answered correctly")
+    print("\n" + "=" * 80)
+    print("  📊 FINAL COMPARISON")
     print("=" * 80)
     print(f"""
-    {'🎉 EXCELLENT!' if correct_count >= 6 else '⚠️  Some queries may need review'}
+    NAIVE MODE:  {naive_correct}/{len(HARD_QUERIES)} correct ({100*naive_correct//len(HARD_QUERIES)}%)
+    HYBRID MODE: {hybrid_correct}/{len(HARD_QUERIES)} correct ({100*hybrid_correct//len(HARD_QUERIES)}%)
     
-    Since all data was FABRICATED, correct answers prove:
+    {'🎉 HYBRID outperformed NAIVE!' if hybrid_correct > naive_correct else ''}
+    {'🤔 Results were similar - queries may need to be harder' if hybrid_correct == naive_correct else ''}
+    {'😕 NAIVE did better - this is unexpected' if hybrid_correct < naive_correct else ''}
     
-    1. ✅ Documents were successfully ingested into ArangoDB
-    2. ✅ Knowledge graph was built with entities and relationships  
-    3. ✅ Multi-hop traversal is working (connecting PJ → Daniel → Nexova, etc.)
-    4. ✅ The LLM is using retrieved context, NOT its training data
+    The difference demonstrates the value of knowledge graph traversal
+    for complex multi-hop queries where:
     
-    Explore the knowledge graph in ArangoDB: http://localhost:8530
+    • Query terms don't appear in answer documents
+    • Information is spread across multiple documents  
+    • Entity relationships must be followed (not just keyword matching)
+    
+    Explore the knowledge graph: http://localhost:8530
     Database: multihop | Username: root | Password: openSesame
     """)
     print("=" * 80 + "\n")
 
 
 if __name__ == "__main__":
-    asyncio.run(run_fabricated_demo())
+    asyncio.run(run_comparison_demo())

@@ -49,6 +49,21 @@ docker exec arangodb-single arangosh \
 docker exec lightrag-app python multi_hop_demo.py
 ```
 
+### 4. Re-run Queries Without Ingestion (Optional)
+
+After running the full demo once, you can re-run queries against the existing database without re-ingesting:
+
+```bash
+# Copy query script to container
+docker cp query_multihop.py lightrag-app:/app/
+
+# Run queries only (saves results to JSON)
+docker exec lightrag-app python query_multihop.py
+
+# Get the results file
+docker cp lightrag-app:/app/multihop_results.json ./
+```
+
 ## 📊 Understanding Multi-Hop Reasoning
 
 The `multi_hop_demo.py` uses **completely fabricated data** about a fictional company called "Nexova Technologies" to prove that answers come from the knowledge graph—not the LLM's training data.
@@ -68,20 +83,43 @@ A traditional vector search might not connect these documents, but the knowledge
 2. Follow relationship to "Daniel Chen" (reports to)
 3. Find "4th floor" connected to Daniel Chen's office
 
-### Why Fabricated Data?
-
-Since names like "PJ Kowalski", "Nexova Technologies", and "Project Starling" don't exist in the real world, **correct answers definitively prove the RAG system is working**—the LLM cannot rely on pre-trained knowledge.
-
 ## 📁 Project Structure
 
 ```
 ├── arangodb_impl.py      # ArangoDB storage implementations for LightRAG
 ├── demo.py               # Basic demo with sample documents
-├── multi_hop_demo.py     # Multi-hop reasoning demonstration
+├── multi_hop_demo.py     # Multi-hop reasoning demonstration (ingest + query)
+├── query_multihop.py     # Query-only script (no ingestion, saves results to JSON)
 ├── docker-compose.yml    # Docker services configuration
 ├── Dockerfile            # LightRAG container build
 ├── requirements.txt      # Python dependencies
 └── .env.example          # Environment template
+```
+
+## 📊 Results Output
+
+The `query_multihop.py` script saves detailed results to `multihop_results.json`:
+
+```json
+{
+  "timestamp": "2026-02-25T...",
+  "summary": {
+    "naive_correct": 3,
+    "hybrid_correct": 7,
+    "total_queries": 8,
+    "winner": "hybrid"
+  },
+  "queries": [
+    {
+      "query": "What color is the car driven by the manager of employee NX-4472?",
+      "expected": "red",
+      "reasoning": "NX-4472 = PJ → PJ's manager = Daniel → Daniel's car = cherry red",
+      "hops": 3,
+      "naive": { "response": "...", "correct": false },
+      "hybrid": { "response": "...", "correct": true }
+    }
+  ]
+}
 ```
 
 ## 🔧 Storage Implementations
@@ -106,7 +144,7 @@ from lightrag import LightRAG, QueryParam
 result = await rag.aquery(query, param=QueryParam(mode="naive"))
 
 # Knowledge graph + vector search (multi-hop reasoning)
-result = await rag.aquery(query, param=QueryParam(mode="hybrid"))
+result = await rag.aquery(query, param=QueryParam(mode="hybrid", enable_rerank=False))
 ```
 
 ## 🌐 Accessing ArangoDB

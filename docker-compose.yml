@@ -30,6 +30,8 @@ services:
       - ./tests:/app/tests
       - ./demo.py:/app/demo.py
       - ./multi_hop_demo.py:/app/multi_hop_demo.py
+      - ./immunization_demo.py:/app/immunization_demo.py
+      - ./immunization.txt:/app/immunization.txt
       - ./arangodb_impl.py:/app/arangodb_impl.py
     depends_on:
       - arangodb

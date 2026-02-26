@@ -1050,14 +1050,23 @@ class ArangoDBVectorStorage(BaseVectorStorage):
             clean_key = f"vec_{clean_key}"
         return clean_key
     
+    async def _generate_embedding(self, content: str) -> list:
+        """Generate embedding using the configured embedding model"""
+        if isinstance(self.embedding_model, SentenceTransformer):
+            embedding = self.embedding_model.encode(content)
+            return embedding.tolist()
+        else:
+            # For async embedding functions like openai_embed, wrap in list
+            result = await self.embedding_model([content])
+            if isinstance(result, np.ndarray) and result.ndim > 1:
+                return result[0].tolist()
+            elif isinstance(result, np.ndarray):
+                return result.tolist()
+            return result[0] if isinstance(result[0], list) else result
+
     async def upsert(self, data: Dict[str, Any]) -> None:
         """Insert or update vector embedding(s)"""
         try:
-            # Ensure we have SentenceTransformer
-            if not isinstance(self.embedding_model, SentenceTransformer):
-                logger.warning("Falling back to SentenceTransformer")
-                self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
-            
             if "id" in data:
                 # Single document case
                 id = data["id"]
@@ -1066,10 +1075,8 @@ class ArangoDBVectorStorage(BaseVectorStorage):
                 if "embedding" not in data or data["embedding"] is None:
                     content = data.get("content", "") or data.get("entity_name", "") or data.get("text", "")
                     if content:
-                        # ALWAYS use SentenceTransformer directly
-                        embedding = self.embedding_model.encode(content)
-                        # embedding is numpy array, shape (384,) or (1536,)
-                        data["embedding"] = embedding.tolist()
+                        embedding = await self._generate_embedding(content)
+                        data["embedding"] = embedding
                         logger.info(f"✅ Generated embedding size {len(embedding)} for {id}")
                 else:
                     # Convert existing embedding to list if it's a numpy array
@@ -1086,10 +1093,8 @@ class ArangoDBVectorStorage(BaseVectorStorage):
                     if "embedding" not in vec_data or vec_data["embedding"] is None:
                         content = vec_data.get("content", "") or vec_data.get("entity_name", "") or vec_data.get("text", "")
                         if content:
-                            # ALWAYS use SentenceTransformer directly
-                            embedding = self.embedding_model.encode(content)
-                            # embedding is numpy array, shape (384,) or (1536,)
-                            vec_data["embedding"] = embedding.tolist()
+                            embedding = await self._generate_embedding(content)
+                            vec_data["embedding"] = embedding
                             logger.info(f"✅ Generated embedding size {len(embedding)} for {vec_id}")
                     else:
                         # Convert existing embedding to list if it's a numpy array
@@ -1128,12 +1133,16 @@ class ArangoDBVectorStorage(BaseVectorStorage):
                 if isinstance(self.embedding_model, SentenceTransformer):
                     query_embedding = self.embedding_model.encode(query)
                 else:
-                    query_embedding = await self.embedding_model(query)
+                    # For async embedding functions like openai_embed, must wrap in list
+                    # otherwise it treats the string as a sequence and embeds each char/token
+                    result = await self.embedding_model([query])
+                    # Result is (1, dim), extract the single embedding
+                    if isinstance(result, np.ndarray) and result.ndim > 1:
+                        query_embedding = result[0]
+                    else:
+                        query_embedding = result
                 
                 if isinstance(query_embedding, np.ndarray):
-                    # Flatten to 1D if needed
-                    if query_embedding.ndim > 1:
-                        query_embedding = query_embedding.flatten()
                     query_embedding_list = query_embedding.tolist()
                 else:
                     query_embedding_list = query_embedding

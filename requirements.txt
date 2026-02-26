@@ -10,6 +10,7 @@ anthropic>=0.40.0
 # Data Processing
 numpy>=1.24.0,<3.0.0
 pandas>=2.0.0,<2.4.0
+pdfplumber>=0.10.0
 
 # Network and Async
 aiohttp>=3.13.0
