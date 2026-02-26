@@ -173,16 +173,6 @@ ARANGO_PASSWORD=openSesame
 ARANGO_DATABASE=multihop
 ```
 
-## 🧪 Running Tests
-
-```bash
-# Test all storage implementations
-docker exec lightrag-app python tests/test_all_arangodb_storages.py
-
-# Performance benchmarks
-docker exec lightrag-app python tests/test_queries.py
-```
-
 ## 📚 Learn More
 
 - **LightRAG Paper:** [LightRAG: Simple and Fast Retrieval-Augmented Generation](https://arxiv.org/abs/2410.05779)
